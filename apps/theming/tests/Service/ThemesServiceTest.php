@@ -12,12 +12,8 @@ use OCA\Theming\AppInfo\Application;
 use OCA\Theming\ImageManager;
 use OCA\Theming\ITheme;
 use OCA\Theming\Service\ThemesService;
-use OCA\Theming\Themes\DarkHighContrastTheme;
-use OCA\Theming\Themes\DarkTheme;
 use OCA\Theming\Themes\DefaultTheme;
 use OCA\Theming\Themes\DyslexiaFont;
-use OCA\Theming\Themes\HighContrastTheme;
-use OCA\Theming\Themes\LightTheme;
 use OCA\Theming\Themes\ReducedMotion;
 use OCA\Theming\ThemingDefaults;
 use OCA\Theming\Util;
@@ -62,7 +58,9 @@ class ThemesServiceTest extends TestCase {
 			$this->userSession,
 			$this->config,
 			$this->logger,
-			...array_values($this->themes)
+			$this->themes['default'],
+			$this->themes['opendyslexic'],
+			$this->themes['reduced-motion'],
 		);
 
 		parent::setUp();
@@ -71,10 +69,6 @@ class ThemesServiceTest extends TestCase {
 	public function testGetThemes(): void {
 		$expected = [
 			'default',
-			'light',
-			'dark',
-			'light-highcontrast',
-			'dark-highcontrast',
 			'opendyslexic',
 			'reduced-motion',
 		];
@@ -85,13 +79,13 @@ class ThemesServiceTest extends TestCase {
 		$this->config->expects($this->once())
 			->method('getSystemValueString')
 			->with('enforce_theme', '')
-			->willReturn('dark');
+			->willReturn('opendyslexic');
 		$this->logger->expects($this->never())
 			->method('error');
 
 		$expected = [
 			'default',
-			'dark',
+			'opendyslexic',
 		];
 
 		$this->assertEquals($expected, array_keys($this->themesService->getThemes()));
@@ -108,10 +102,6 @@ class ThemesServiceTest extends TestCase {
 
 		$expected = [
 			'default',
-			'light',
-			'dark',
-			'light-highcontrast',
-			'dark-highcontrast',
 			'opendyslexic',
 			'reduced-motion',
 		];
@@ -122,10 +112,9 @@ class ThemesServiceTest extends TestCase {
 	public static function dataTestEnableTheme(): array {
 		return [
 			['default', ['default'], ['default']],
-			['dark', ['default'], ['dark']],
-			['dark', ['dark'], ['dark']],
-			['opendyslexic', ['dark'], ['dark', 'opendyslexic']],
-			['dark', ['light-highcontrast', 'opendyslexic'], ['opendyslexic', 'dark']],
+			['opendyslexic', ['default'], ['default', 'opendyslexic']],
+			['opendyslexic', ['opendyslexic'], ['opendyslexic']],
+			['reduced-motion', ['opendyslexic'], ['opendyslexic', 'reduced-motion']],
 		];
 	}
 
@@ -154,10 +143,10 @@ class ThemesServiceTest extends TestCase {
 
 	public static function dataTestDisableTheme(): array {
 		return [
-			['dark', ['default'], ['default']],
-			['dark', ['dark'], []],
-			['opendyslexic', ['dark', 'opendyslexic'], ['dark'], ],
-			['light-highcontrast', ['opendyslexic'], ['opendyslexic']],
+			['opendyslexic', ['default'], ['default']],
+			['opendyslexic', ['opendyslexic'], []],
+			['reduced-motion', ['opendyslexic', 'reduced-motion'], ['opendyslexic']],
+			['default', ['opendyslexic'], ['opendyslexic']],
 		];
 	}
 
@@ -186,10 +175,10 @@ class ThemesServiceTest extends TestCase {
 
 	public static function dataTestIsEnabled(): array {
 		return [
-			['dark', [], false],
-			['dark', ['dark'], true],
-			['opendyslexic', ['dark', 'opendyslexic'], true],
-			['light-highcontrast', ['opendyslexic'], false],
+			['opendyslexic', [], false],
+			['opendyslexic', ['opendyslexic'], true],
+			['default', ['default', 'opendyslexic'], true],
+			['reduced-motion', ['opendyslexic'], false],
 		];
 	}
 
@@ -251,9 +240,63 @@ class ThemesServiceTest extends TestCase {
 		$this->config->expects($this->once())
 			->method('getSystemValueString')
 			->with('enforce_theme', '')
-			->willReturn('light');
+			->willReturn('opendyslexic');
 
-		$this->assertEquals(['light'], $this->themesService->getEnabledThemes());
+		$this->assertEquals(['opendyslexic'], $this->themesService->getEnabledThemes());
+	}
+
+	public static function dataEnforcedAppearance(): array {
+		return [
+			['light', 'light', false, 'light'],
+			['dark', 'dark', false, 'dark'],
+			['light-highcontrast', 'light', true, 'light-highcontrast'],
+			['dark-highcontrast', 'dark', true, 'dark-highcontrast'],
+			['highcontrast', 'default', true, 'highcontrast'],
+		];
+	}
+
+	/**
+	 * An enforced appearance wins over the user preferences and belongs to the default theme.
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider(methodName: 'dataEnforcedAppearance')]
+	public function testEnforcedAppearance(string $enforced, string $colorSchema, bool $highContrast, string $attribute): void {
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn('user');
+		$this->userSession->method('getUser')->willReturn($user);
+
+		$this->config->method('getSystemValueString')
+			->with('enforce_theme', '')
+			->willReturn($enforced);
+		$this->config->method('getUserValue')
+			->willReturnMap([
+				['user', Application::APP_ID, 'enabled-themes', '["default"]', '["default","opendyslexic"]'],
+				['user', Application::APP_ID, 'color_schema', 'default', $colorSchema === 'dark' ? 'light' : 'dark'],
+				['user', Application::APP_ID, 'high_contrast', 'no', $highContrast ? 'no' : 'yes'],
+			]);
+		$this->logger->expects($this->never())->method('error');
+
+		$this->assertSame($colorSchema, $this->themesService->getColorSchema());
+		$this->assertSame($highContrast, $this->themesService->isHighContrast());
+		$this->assertSame(['data-theme-' . $attribute], $this->themesService->getAppearanceAttributes());
+		$this->assertSame(['default'], array_keys($this->themesService->getThemes()));
+		$this->assertSame(['default', 'opendyslexic'], $this->themesService->getEnabledThemes());
+		$this->assertSame([$attribute, 'opendyslexic'], $this->themesService->getThemeAttributeIds());
+	}
+
+	/**
+	 * Guests have no preferences, but still get the enforced appearance.
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider(methodName: 'dataEnforcedAppearance')]
+	public function testEnforcedAppearanceWithoutUser(string $enforced, string $colorSchema, bool $highContrast, string $attribute): void {
+		$this->userSession->method('getUser')->willReturn(null);
+		$this->config->method('getSystemValueString')
+			->with('enforce_theme', '')
+			->willReturn($enforced);
+		$this->config->expects($this->never())->method('getUserValue');
+
+		$this->assertSame($colorSchema, $this->themesService->getColorSchema());
+		$this->assertSame($highContrast, $this->themesService->isHighContrast());
+		$this->assertSame([$attribute], $this->themesService->getThemeAttributeIds());
 	}
 
 	public static function dataTestSetEnabledThemes(): array {
@@ -287,6 +330,98 @@ class ThemesServiceTest extends TestCase {
 		$this->invokePrivate($this->themesService, 'setEnabledThemes', [$enabledThemes]);
 	}
 
+	public static function dataGetAppearanceAttributes(): array {
+		return [
+			['default', 'no', ['data-theme-default']],
+			['light', 'no', ['data-theme-light']],
+			['dark', 'no', ['data-theme-dark']],
+			['default', 'yes', ['data-theme-highcontrast']],
+			['light', 'yes', ['data-theme-light-highcontrast']],
+			['dark', 'yes', ['data-theme-dark-highcontrast']],
+			['system', 'no', ['data-theme-default']],
+			['dark', '', ['data-theme-dark']],
+		];
+	}
+
+	/**
+	 * @param list<string> $expected
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider(methodName: 'dataGetAppearanceAttributes')]
+	public function testGetAppearanceAttributes(string $colorSchema, string $highContrast, array $expected): void {
+		$user = $this->createMock(IUser::class);
+		$this->userSession->expects($this->any())
+			->method('getUser')
+			->willReturn($user);
+		$user->expects($this->any())
+			->method('getUID')
+			->willReturn('user');
+
+		$this->config->method('getUserValue')
+			->willReturnMap([
+				['user', Application::APP_ID, 'color_schema', 'default', $colorSchema],
+				['user', Application::APP_ID, 'high_contrast', 'no', $highContrast],
+			]);
+
+		$this->assertSame($expected, $this->themesService->getAppearanceAttributes());
+	}
+
+	public static function dataGetThemeAttributeIds(): array {
+		return [
+			['["default"]', 'default', 'no', ['default']],
+			['["default"]', 'dark', 'no', ['dark']],
+			['["default"]', 'light', 'yes', ['light-highcontrast']],
+			['["default","opendyslexic"]', 'dark', 'yes', ['dark-highcontrast', 'opendyslexic']],
+			['["default","reduced-motion"]', 'default', 'yes', ['highcontrast', 'reduced-motion']],
+		];
+	}
+
+	/**
+	 * @param list<string> $expected
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider(methodName: 'dataGetThemeAttributeIds')]
+	public function testGetThemeAttributeIds(string $enabledThemes, string $colorSchema, string $highContrast, array $expected): void {
+		$user = $this->createMock(IUser::class);
+		$this->userSession->expects($this->any())
+			->method('getUser')
+			->willReturn($user);
+		$user->expects($this->any())
+			->method('getUID')
+			->willReturn('user');
+
+		$this->config->method('getSystemValueString')
+			->with('enforce_theme', '')
+			->willReturn('');
+		$this->config->method('getUserValue')
+			->willReturnMap([
+				['user', Application::APP_ID, 'enabled-themes', '["default"]', $enabledThemes],
+				['user', Application::APP_ID, 'color_schema', 'default', $colorSchema],
+				['user', Application::APP_ID, 'high_contrast', 'no', $highContrast],
+			]);
+
+		$this->assertSame($expected, $this->themesService->getThemeAttributeIds());
+	}
+
+	public function testGetThemeAttributeIdsWithoutUser(): void {
+		$this->userSession->expects($this->any())
+			->method('getUser')
+			->willReturn(null);
+		$this->config->method('getSystemValueString')
+			->with('enforce_theme', '')
+			->willReturn('');
+
+		$this->assertSame([], $this->themesService->getThemeAttributeIds());
+	}
+
+	public function testGetAppearanceAttributesWithoutUser(): void {
+		$this->userSession->expects($this->once())
+			->method('getUser')
+			->willReturn(null);
+		$this->config->expects($this->never())
+			->method('getUserValue');
+
+		$this->assertSame([], $this->themesService->getAppearanceAttributes());
+	}
+
 	private function initThemes() {
 		$util = $this->createMock(Util::class);
 		$urlGenerator = $this->createMock(IURLGenerator::class);
@@ -306,60 +441,9 @@ class ThemesServiceTest extends TestCase {
 				$appManager,
 				null,
 			),
-			'light' => new LightTheme(
-				$util,
-				$this->themingDefaults,
-				$this->userSession,
-				$urlGenerator,
-				$imageManager,
-				$this->config,
-				$l10n,
-				$appManager,
-				null,
-			),
-			'dark' => new DarkTheme(
-				$util,
-				$this->themingDefaults,
-				$this->userSession,
-				$urlGenerator,
-				$imageManager,
-				$this->config,
-				$l10n,
-				$appManager,
-				null,
-			),
-			'light-highcontrast' => new HighContrastTheme(
-				$util,
-				$this->themingDefaults,
-				$this->userSession,
-				$urlGenerator,
-				$imageManager,
-				$this->config,
-				$l10n,
-				$appManager,
-				null,
-			),
-			'dark-highcontrast' => new DarkHighContrastTheme(
-				$util,
-				$this->themingDefaults,
-				$this->userSession,
-				$urlGenerator,
-				$imageManager,
-				$this->config,
-				$l10n,
-				$appManager,
-				null,
-			),
 			'opendyslexic' => new DyslexiaFont(
-				$util,
-				$this->themingDefaults,
-				$this->userSession,
-				$urlGenerator,
-				$imageManager,
-				$this->config,
 				$l10n,
-				$appManager,
-				null,
+				$urlGenerator,
 			),
 			'reduced-motion' => new ReducedMotion($l10n),
 		];

@@ -10,7 +10,6 @@ namespace OCA\Theming\Tests\Themes;
 
 use OCA\Theming\AppInfo\Application;
 use OCA\Theming\ImageManager;
-use OCA\Theming\ITheme;
 use OCA\Theming\Service\BackgroundService;
 use OCA\Theming\Themes\DarkTheme;
 use OCA\Theming\ThemingDefaults;
@@ -100,30 +99,6 @@ class DarkThemeTest extends AccessibleThemeTestCase {
 		);
 
 		parent::setUp();
-	}
-
-	public function testGetId(): void {
-		$this->assertEquals('dark', $this->theme->getId());
-	}
-
-	public function testGetType(): void {
-		$this->assertEquals(ITheme::TYPE_THEME, $this->theme->getType());
-	}
-
-	public function testGetTitle(): void {
-		$this->assertEquals('Dark theme', $this->theme->getTitle());
-	}
-
-	public function testGetEnableLabel(): void {
-		$this->assertEquals('Enable dark theme', $this->theme->getEnableLabel());
-	}
-
-	public function testGetDescription(): void {
-		$this->assertEquals('A dark theme to ease your eyes by reducing the overall luminosity and brightness.', $this->theme->getDescription());
-	}
-
-	public function testGetMediaQuery(): void {
-		$this->assertEquals('(prefers-color-scheme: dark)', $this->theme->getMediaQuery());
 	}
 
 	public function testGetCustomCss(): void {
